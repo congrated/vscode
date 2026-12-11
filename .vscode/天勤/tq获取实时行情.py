@@ -13,7 +13,7 @@ import time
 # 导入 dotenv 库并加载配置
 from dotenv import load_dotenv
 # 默认会加载当前工作目录下的 .env 文件
-load_dotenv("./天勤/user.env") 
+load_dotenv(".vscode/天勤/user.env") 
 
 from tqsdk import TqApi, TqAuth, TqSim
 
