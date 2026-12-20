@@ -9,7 +9,6 @@ Binance BTCUSDT USDT-M 永续合约专业分时交易终端 (端口: 8055)
 - 右上角盘口深度对齐“图2”独立阶梯分割线，彻底消除粘连
 - CSS Grid 锁定视口，三列清晰分离，右侧数值全量可见不截断
 """
-
 import os
 import sys
 import json
@@ -35,7 +34,7 @@ from dash import dcc, html
 from dash.dependencies import Input, Output
 
 # ----------------- 全局配置 -----------------
-SYMBOL = "BTCUSDT"
+SYMBOL = "NVDAUSDT"
 PORT = 8055
 
 def kill_process_on_port(port):
@@ -242,7 +241,6 @@ threading.Thread(target=ws_stream_worker, daemon=True).start()
 app = dash.Dash(__name__)
 app.title = f"{SYMBOL} 永续合约高频分时监控"
 
-# 注入 CSS 重置，锁定视口，消除外溢与滚动条
 app.index_string = '''
 <!DOCTYPE html>
 <html>
@@ -294,9 +292,8 @@ app.layout = html.Div([
             'borderRight': '1px solid #2b313a'
         }),
 
-        # 右侧：盘口与成交 (315px 固定宽度)
+        # 右侧：盘口与成交
         html.Div([
-            # 盘口区 (56%)
             html.Div(id='orderbook-container', style={
                 'width': '100%',
                 'height': '56%',
@@ -306,7 +303,6 @@ app.layout = html.Div([
                 'display': 'flex',
                 'flexDirection': 'column'
             }),
-            # 成交区 (44%)
             html.Div(id='trades-container', style={
                 'width': '100%',
                 'height': '44%',
@@ -385,12 +381,12 @@ def update_dashboard(_):
         line_color = "#0ecb81" if is_up else "#f6465d"
         fill_color = "rgba(14, 203, 129, 0.12)" if is_up else "rgba(246, 70, 93, 0.12)"
 
-        # 1. 【新增核心】：当天开盘价横线 (加粗，横贯全天 00:00 - 24:00)
+        # 1. 当天开盘价横线
         fig.add_trace(go.Scatter(
             x=[today_00, tomorrow_00],
             y=[first_p, first_p],
             mode='lines',
-            line=dict(color='#848e9c', width=2.0, dash='dash'),  # 加粗冷灰虚线，高对比度
+            line=dict(color='#848e9c', width=2.0, dash='dash'),
             name='开盘价',
             hoverinfo='skip',
             yaxis='y1'
@@ -409,7 +405,7 @@ def update_dashboard(_):
             yaxis='y1'
         ))
 
-        # 3. 经典明黄 VWAP 均价线
+        # 3. VWAP 均价线
         fig.add_trace(go.Scatter(
             x=df["datetime"],
             y=df["vwap"],
@@ -420,9 +416,9 @@ def update_dashboard(_):
             yaxis='y1'
         ))
 
-        # 4. 成交量副图 (加浓高亮)
+        # 4. 成交量副图 (背景叠加，透明度适度降低)
         vol_colors = [
-            "#0ecb81" if df["close"].iloc[i] >= df["open"].iloc[i] else "#f6465d"
+            "rgba(14, 203, 129, 0.4)" if df["close"].iloc[i] >= df["open"].iloc[i] else "rgba(246, 70, 93, 0.4)"
             for i in range(len(df))
         ]
         fig.add_trace(go.Bar(
@@ -430,7 +426,6 @@ def update_dashboard(_):
             y=df["volume"],
             marker=dict(
                 color=vol_colors,
-                opacity=0.85,
                 line=dict(width=0)
             ),
             name='成交量',
@@ -438,7 +433,7 @@ def update_dashboard(_):
             yaxis='y2'
         ))
 
-        # 5. 开盘价左侧标注标签
+        # 5. 开盘价左侧标签
         fig.add_annotation(
             xref="paper", yref="y1",
             x=0.003, y=first_p,
@@ -469,10 +464,12 @@ def update_dashboard(_):
             font=dict(color="#ffffff", size=10, family="Roboto Mono, Consolas, monospace")
         )
 
-        # 价格上下边界（将开盘价纳为基准，确保开盘线始终在视图内）
+        # 【核心修改点】：严格计算上下边界（0 留白，完全撑满）
         p_min = min(df["close"].min(), df["vwap"].min(), first_p)
         p_max = max(df["close"].max(), df["vwap"].max(), first_p)
-        p_pad = max((p_max - p_min) * 0.08, 10.0)
+        if p_min == p_max:
+            p_min -= 1.0
+            p_max += 1.0
 
         max_vol = df["volume"].max() if not df.empty and df["volume"].max() > 0 else 1.0
 
@@ -497,6 +494,7 @@ def update_dashboard(_):
                 tickfont=dict(color='#848e9c', size=10, family="Roboto Mono"),
                 type='date'
             ),
+            # 【核心修改点】：全屏高度撑满 100% (domain=[0.0, 1.0])
             yaxis=dict(
                 side='right',
                 showgrid=True,
@@ -504,19 +502,16 @@ def update_dashboard(_):
                 zeroline=False,
                 tickfont=dict(color='#848e9c', size=10, family="Roboto Mono"),
                 tickformat=",.1f",
-                range=[p_min - p_pad, p_max + p_pad],
-                domain=[0.24, 1.0]
+                range=[p_min, p_max],
+                domain=[0.0, 1.0]
             ),
+            # 【核心修改点】：成交量改为底层背景叠加 (overlaying='y')，不占价格高度
             yaxis2=dict(
-                side='right',
-                showgrid=True,
-                gridcolor='#1a1e27',
+                overlaying='y',
+                showgrid=False,
                 zeroline=False,
-                showticklabels=True,
-                tickfont=dict(color='#5d6573', size=9, family="Roboto Mono"),
-                tickformat="~s",
-                range=[0, max_vol * 1.25],
-                domain=[0.0, 0.20]
+                showticklabels=False,
+                range=[0, max_vol * 5.0]  # 放大上限，使成交量柱只在底端 20% 显示
             ),
             title=dict(
                 text=(
@@ -538,7 +533,7 @@ def update_dashboard(_):
             annotations=[dict(text="正在连接行情服务器...", x=0.5, y=0.5, showarrow=False, font=dict(size=14, color="#848e9c"))]
         )
 
-    # ---------------- 2. 构建右上角盘口 (图2阶梯独立分割线) ----------------
+    # ---------------- 2. 构建右上角盘口 ----------------
     asks_rows = []
     cum_ask = 0.0
     for p, q in asks_copy:
@@ -558,7 +553,6 @@ def update_dashboard(_):
     spread = max(0.0, best_ask - best_bid)
     spread_pct = (spread / best_ask * 100) if best_ask > 0 else 0.0
 
-    # 卖盘 DOM：通过 border-bottom: 1px solid #080a0f 呈现图2的清晰阶梯分割线
     asks_elements = []
     for p, q, c in reversed(asks_rows):
         pct = min(100.0, (c / max_depth) * 100.0)
@@ -576,7 +570,6 @@ def update_dashboard(_):
             'borderBottom': '1px solid #080a0f'
         }))
 
-    # 买盘 DOM：对齐图2阶梯风格
     bids_elements = []
     for p, q, c in bids_rows:
         pct = min(100.0, (c / max_depth) * 100.0)
@@ -595,7 +588,6 @@ def update_dashboard(_):
         }))
 
     orderbook_children = [
-        # 表头：价格 | 数量 | 总额
         html.Div([
             html.Div("价格", style={'width': '36%', 'textAlign': 'left', 'paddingLeft': '8px'}),
             html.Div("数量", style={'width': '28%', 'textAlign': 'right', 'paddingRight': '8px'}),
@@ -608,7 +600,6 @@ def update_dashboard(_):
 
         html.Div(asks_elements, style={'flex': '1', 'overflow': 'hidden', 'display': 'flex', 'flexDirection': 'column', 'justifyContent': 'flex-end'}),
 
-        # 价差条：居中整齐
         html.Div(
             f"价差: {spread:,.2f} ({spread_pct:.4f}%)",
             style={
@@ -661,7 +652,7 @@ def update_dashboard(_):
 # ----------------- 主程序启动 -----------------
 if __name__ == '__main__':
     print("=" * 65)
-    print(f"  BTCUSDT 永续合约分时终端已启动 (含当天开盘价加粗基准线)")
+    print(f"  {SYMBOL} 永续合约分时终端已启动 (价格折线垂直完全撑满)")
     print(f"  请在浏览器访问: http://127.0.0.1:{PORT}")
     print("=" * 65)
     app.run(host='0.0.0.0', port=PORT, debug=False)
